@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Maximize2, X } from 'lucide-react';
+import { readPreviewMessage } from '@/lib/demo/preview';
 
 // The live assistant panel. Full screen restyles this same panel to cover the viewport, the way the
 // Subsights widget's own expand does, so the iframe is never reloaded and the conversation carries over.
@@ -21,6 +22,7 @@ export function AssistantFrame({
   const [expanded, setExpanded] = useState(false);
   const openButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     if (!expanded) return;
@@ -29,17 +31,37 @@ export function AssistantFrame({
     root.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
     closeButton.current?.focus();
+    let widgetOrigin = '';
+    try {
+      widgetOrigin = new URL(widgetUrl).origin;
+    } catch {
+      widgetOrigin = '';
+    }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setExpanded(false);
     };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        !frameRef.current?.contentWindow ||
+        !widgetOrigin ||
+        event.source !== frameRef.current.contentWindow ||
+        event.origin !== widgetOrigin
+      )
+        return;
+      if (readPreviewMessage(event.data)) {
+        setExpanded(false);
+      }
+    };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('message', onMessage);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('message', onMessage);
       root.style.overflow = previous.root;
       document.body.style.overflow = previous.body;
       openButton.current?.focus();
     };
-  }, [expanded]);
+  }, [expanded, widgetUrl]);
 
   return (
     <div
@@ -87,6 +109,7 @@ export function AssistantFrame({
         </p>
       )}
       <iframe
+        ref={frameRef}
         id={`demo-assistant-${slug}`}
         src={widgetUrl}
         title={`${label} assistant preview`}

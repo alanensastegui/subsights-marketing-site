@@ -3,6 +3,8 @@ import { shareKey, withShareKey } from '@/lib/demo/share-link';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  demoHostReadyMessage,
+  isDemoHostHello,
   previewHash,
   readPreviewHash,
   readPreviewMessage,
@@ -125,34 +127,61 @@ export function TeamPreview({
     []
   );
 
+  const hasTeamView = Boolean(
+    demo.conversation?.turns.length && demo.teamView.length,
+  );
+
   useEffect(() => {
+    if (!hasTeamView) return;
+    let widgetOrigin = '';
+    try {
+      widgetOrigin = new URL(demo.widgetUrl).origin;
+    } catch {
+      widgetOrigin = '';
+    }
+    const getFrame = () =>
+      document.getElementById(
+        `demo-assistant-${demo.slug}`
+      ) as HTMLIFrameElement | null;
+    function announceReady() {
+      const frame = getFrame();
+      if (!frame?.contentWindow || !widgetOrigin) return;
+      frame.contentWindow.postMessage(demoHostReadyMessage(), widgetOrigin);
+    }
     function selectSample() {
       const change = readPreviewHash(window.location.hash);
       if (change) changePreview(change, true);
     }
     function receivePreview(event: MessageEvent) {
-      const frame = document.getElementById(
-        `demo-assistant-${demo.slug}`
-      ) as HTMLIFrameElement | null;
+      const frame = getFrame();
       if (
         !frame?.contentWindow ||
+        !widgetOrigin ||
         event.source !== frame.contentWindow ||
-        event.origin !== new URL(demo.widgetUrl).origin
+        event.origin !== widgetOrigin
       )
         return;
-      const change = readPreviewMessage(event.data, demo.slug);
+      if (isDemoHostHello(event.data)) {
+        announceReady();
+        return;
+      }
+      const change = readPreviewMessage(event.data);
       if (change) changePreview(change, true);
     }
+    const frame = getFrame();
+    frame?.addEventListener('load', announceReady);
+    announceReady();
     selectSample();
     window.addEventListener('hashchange', selectSample);
     window.addEventListener('popstate', selectSample);
     window.addEventListener('message', receivePreview);
     return () => {
+      frame?.removeEventListener('load', announceReady);
       window.removeEventListener('hashchange', selectSample);
       window.removeEventListener('popstate', selectSample);
       window.removeEventListener('message', receivePreview);
     };
-  }, [demo.slug, demo.widgetUrl, changePreview]);
+  }, [demo.slug, demo.widgetUrl, hasTeamView, changePreview]);
 
   if (!demo.conversation?.turns.length || !demo.teamView.length) return null;
 

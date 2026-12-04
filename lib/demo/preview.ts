@@ -7,6 +7,24 @@ export type PreviewChange = Partial<DemoPreview> & {
   sample: DemoPreview['sample'];
 };
 
+export const DEMO_HOST_HELLO = 'subsights:demo-host-hello';
+export const DEMO_HOST_READY = 'subsights:demo-host-ready';
+export const DEMO_PREVIEW_MESSAGE = 'subsights:demo-preview';
+
+export function isDemoHostHello(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const message = data as Record<string, unknown>;
+  return message.type === DEMO_HOST_HELLO && message.version === 1;
+}
+
+export function demoHostReadyMessage() {
+  return {
+    type: DEMO_HOST_READY,
+    version: 1,
+    capabilities: ['team_preview'] as const,
+  };
+}
+
 const samples: Record<string, DemoPreview['sample']> = {
   'team-preview': 'analytics',
   'sample-report': 'report',
@@ -41,20 +59,14 @@ export function previewHash(preview: DemoPreview): string {
   return '#' + anchor + '?' + params.toString();
 }
 
-export function readPreviewMessage(
-  data: unknown,
-  slug: string
-): PreviewChange | null {
+export function readPreviewMessage(data: unknown): PreviewChange | null {
   if (!data || typeof data !== 'object') return null;
   const message = data as Record<string, unknown>;
-  if (message.type !== 'subsights:demo-preview' || message.version !== 1)
+  if (message.type !== DEMO_PREVIEW_MESSAGE || message.version !== 2)
     return null;
   if (!message.preview || typeof message.preview !== 'object') return null;
   const value = message.preview as Record<string, unknown>;
-  if (
-    value.demo_slug !== slug ||
-    !Object.values(samples).includes(value.sample as DemoPreview['sample'])
-  )
+  if (!Object.values(samples).includes(value.sample as DemoPreview['sample']))
     return null;
   if (
     value.cadence !== undefined &&
