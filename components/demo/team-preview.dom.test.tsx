@@ -78,8 +78,8 @@ it('applies only this embedded chat’s visual choices, carries a correction, an
   const { unmount } = render(<TeamPreview demo={demo} />);
   const message = (preview: object) => ({
     type: 'subsights:demo-preview',
-    version: 1,
-    preview: { demo_slug: 'forks', ...preview },
+    version: 2,
+    preview,
   });
   emitPreview(
     message({ sample: 'report', cadence: 'weekly' }),
@@ -122,11 +122,6 @@ it('applies only this embedded chat’s visual choices, carries a correction, an
       'https://widget.subsights.com',
       window,
       { sample: 'report', cadence: 'daily' },
-    ],
-    [
-      'https://widget.subsights.com',
-      frame.contentWindow,
-      { demo_slug: 'onlineu', sample: 'report', cadence: 'daily' },
     ],
     [
       'https://widget.subsights.com',
@@ -186,4 +181,85 @@ it('shows measured activity beside the labelled samples only when it exists', ()
   expect(document.body.innerHTML).not.toContain('private-value');
   expect(measured.getByText('Visitor conversations').nextElementSibling?.textContent).toBe('4');
   expect(screen.getByText('Sample data')).toBeTruthy();
+});
+
+it('announces team_preview readiness to the embedded widget and accepts slug-free v2 messages', () => {
+  const demo = PROSPECT_DEMOS.find((item) => item.slug === 'forks')!;
+  const frame = document.createElement('iframe');
+  frame.id = 'demo-assistant-forks';
+  document.body.appendChild(frame);
+  const posted: unknown[][] = [];
+  const postSpy = vi
+    .spyOn(frame.contentWindow!, 'postMessage')
+    .mockImplementation((...args) => {
+      posted.push(args);
+    });
+  const scrollSpy = vi
+    .spyOn(Element.prototype, 'scrollIntoView')
+    .mockImplementation(() => {});
+  const rafSpy = vi
+    .spyOn(window, 'requestAnimationFrame')
+    .mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+  const { unmount } = render(<TeamPreview demo={demo} />);
+  expect(posted).toEqual([
+    [
+      {
+        type: 'subsights:demo-host-ready',
+        version: 1,
+        capabilities: ['team_preview'],
+      },
+      'https://widget.subsights.com',
+    ],
+  ]);
+
+  // Replies to hello only from the verified iframe and widget origin.
+  emitPreview(
+    { type: 'subsights:demo-host-hello', version: 1 },
+    'https://evil.example',
+    frame.contentWindow!
+  );
+  expect(posted).toHaveLength(1);
+  emitPreview(
+    { type: 'subsights:demo-host-hello', version: 1 },
+    'https://widget.subsights.com',
+    frame.contentWindow!
+  );
+  expect(posted).toHaveLength(2);
+
+  // Slug-free v2 messages notify the host; the host owns scrolling/presentation behavior.
+  emitPreview(
+    {
+      type: 'subsights:demo-preview',
+      version: 2,
+      preview: { sample: 'report', cadence: 'monthly', staff_alerts: false },
+    },
+    'https://widget.subsights.com',
+    frame.contentWindow!
+  );
+  expect(screen.getByLabelText('Monthly sample report')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain(
+    'monthly report · Staff alerts off'
+  );
+  expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+  emitPreview(
+    {
+      type: 'subsights:demo-preview',
+      version: 2,
+      preview: { sample: 'improvement' },
+    },
+    'https://widget.subsights.com',
+    frame.contentWindow!
+  );
+  expect(screen.getByLabelText('Example correction review')).toBeTruthy();
+  expect(scrollSpy).toHaveBeenCalledTimes(2);
+
+  postSpy.mockRestore();
+  rafSpy.mockRestore();
+  unmount();
+  frame.remove();
 });
